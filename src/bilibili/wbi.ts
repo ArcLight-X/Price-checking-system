@@ -17,8 +17,8 @@
  * 一旦失效，只需要改这一个文件，其他代码完全不用动。
  */
 
-// 引入 Node 内置的加密模块，用来计算 MD5（不需要安装任何 npm 包）
-import { createHash } from 'node:crypto';
+// 使用零依赖纯 TS MD5 实现，同时兼容 Node.js 与 Android 移动端环境
+import { md5Hex } from '../hash.ts';
 
 /**
  * 官方前端里写死的「打乱表」：64 个数字，代表取值顺序。
@@ -100,7 +100,7 @@ export function signParams(
     .join('&');
 
   // w_rid = md5(排序后的 query + mixin_key)
-  const wRid = createHash('md5').update(query + mixinKey).digest('hex');
+  const wRid = md5Hex(query + mixinKey);
 
   // 最终把签名值拼到 query 末尾
   return `${query}&w_rid=${wRid}`;

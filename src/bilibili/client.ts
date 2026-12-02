@@ -67,6 +67,10 @@ export interface BiliClientOptions {
   maxRetries?: number;
   /** 请求头里的 User-Agent */
   userAgent?: string;
+  /** 可选的自定义 fetch 实现（Android 原生网络层或测试替身） */
+  fetchImpl?: typeof fetch;
+  /** 可选的取消信号，用于中断正在进行的请求或限速等待 */
+  signal?: AbortSignal;
 }
 
 /** 单次请求的行为开关 */
@@ -134,6 +138,8 @@ export function createBiliClient(options: BiliClientOptions = {}): BiliClient {
   const userAgent =
     options.userAgent ??
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const externalSignal = options.signal;
 
   // ——— 二、Cookie 用对象维护，发送时再拼成 "k1=v1; k2=v2" ———
   const cookies: Record<string, string> = {};
@@ -146,10 +152,28 @@ export function createBiliClient(options: BiliClientOptions = {}): BiliClient {
   let mixinKey: string | null = null; // 缓存的 WBI mixin_key
   let mixinKeyExpireAt = 0; // mixin_key 的过期时间戳（B站每天轮换，这里缓存 10 分钟足够）
 
-  /** 等待指定毫秒（把回调式 setTimeout 包装成 Promise，方便 await） */
+  function createAbortError(): Error {
+    const err = new Error('任务已取消');
+    err.name = 'AbortError';
+    return err;
+  }
+
+  /** 等待指定毫秒（支持外部取消信号） */
   const sleep = (ms: number): Promise<void> =>
-    new Promise((resolve) => {
-      setTimeout(resolve, ms);
+    new Promise((resolve, reject) => {
+      if (externalSignal?.aborted) {
+        reject(createAbortError());
+        return;
+      }
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(createAbortError());
+      };
+      const timer = setTimeout(() => {
+        externalSignal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      externalSignal?.addEventListener('abort', onAbort, { once: true });
     });
 
   /**
@@ -196,8 +220,23 @@ export function createBiliClient(options: BiliClientOptions = {}): BiliClient {
     const cookie = cookieHeader();
     if (cookie) headers['Cookie'] = cookie;
 
-    // 发出请求；AbortSignal.timeout 保证 20 秒没响应就主动断开，避免进程卡死
-    const response = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) });
+    if (externalSignal?.aborted) throw createAbortError();
+
+    // 使用可移植的 AbortController 超时控制，兼容旧版 Android WebView
+    const controller = new AbortController();
+    const onExternalAbort = () => controller.abort();
+    externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+    const timer = setTimeout(() => controller.abort(), 20_000);
+    let response: Response;
+    try {
+      response = await fetchImpl(url, { headers, signal: controller.signal });
+    } catch (error) {
+      if (externalSignal?.aborted) throw createAbortError();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    }
     // HTTP 层错误直接抛异常（会被上层当作可重试错误处理）
     if (!response.ok) {
       throw new Error(`HTTP ${response.status} ${response.statusText} <- ${url}`);
@@ -324,8 +363,9 @@ export function createBiliClient(options: BiliClientOptions = {}): BiliClient {
           url,
         );
       } catch (error) {
-        // 已经是 BiliApiError（业务错误）就原样抛出，不做重复包装
+        // 已经是 BiliApiError（业务错误）或用户取消就原样抛出，不做重复包装
         if (error instanceof BiliApiError) throw error;
+        if (externalSignal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
 
         // 网络层错误（超时 / DNS 解析失败 / 连接中断）也值得重试
         lastError = error;

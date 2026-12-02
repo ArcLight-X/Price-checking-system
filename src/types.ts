@@ -133,6 +133,8 @@ export interface BiliReply {
   rcount?: number;
   /** 楼中楼回复数量（另一个字段名，部分场景才返回） */
   count?: number;
+  /** B站主评论接口自带的前几条楼中楼预览回复 */
+  replies?: BiliReply[] | null;
 }
 
 /** 评论接口的翻页游标 */

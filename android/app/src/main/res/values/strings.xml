@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">评论区查价</string>
+    <string name="title_activity_main">评论区查价</string>
+    <string name="package_name">com.exmall.pricechecker</string>
+    <string name="custom_url_scheme">com.exmall.pricechecker</string>
+</resources>

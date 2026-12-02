@@ -48,6 +48,23 @@ const EXPLICIT_AMOUNT_PATTERNS = [
 
 const PURCHASE_PLAN_PATTERN = /(?:价格|价位|券|补贴|优惠|会员|运费|定金|平台|店|专营店|零点|0点|车|淘宝|京东|拼多多|抖音)/i;
 
+/** 追问/价格线索词：用于判断是否值得发额外请求展开楼中楼。 */
+const SUB_EXPAND_SIGNAL_PATTERN =
+  /(?:价格|价位|好价|低价|到手|入手|拿下|成交|下单|买了|多少钱|几钱|怎么买|哪买|哪里买|求车|上车|链接|口令|蹲|同问|求问|求分享|国补|百亿|券|补贴|优惠|会员|运费|定金|平台|店|淘宝|京东|拼多多|抖音|双十一|618|[¥￥]|\d{3,6})/i;
+
+/**
+ * 判断一条一级评论（及其随附预览回复）是否值得发额外请求展开完整楼中楼。
+ * 纯灌水/无关评论跳过展开，可大幅减少 B 站限速等待时间。
+ */
+export function shouldExpandSubComments(
+  rootContent: string,
+  previewContents: readonly string[] = [],
+): boolean {
+  const combined = [rootContent, ...previewContents].join('\n');
+  if (EXPLICIT_AMOUNT_PATTERNS.some((pattern) => pattern.test(combined))) return true;
+  return SUB_EXPAND_SIGNAL_PATTERN.test(combined);
+}
+
 function normalize(value: string): string {
   return normalizeProductName(value);
 }

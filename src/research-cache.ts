@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from './hash.ts';
 import type { ArkPrompt } from './ark.ts';
 import type { PriceExtraction } from './extractor/types.ts';
 
@@ -14,7 +14,7 @@ export interface ResearchCacheRow {
 
 /** 视频、模型、完整输入或缓存协议变化时均不复用旧输出。 */
 export function promptFingerprint(model: string, prompt: ArkPrompt, bvid: string): string {
-  return createHash('sha256').update(JSON.stringify({ model, prompt, bvid, cacheVersion: 1 })).digest('hex');
+  return sha256Hex(JSON.stringify({ model, prompt, bvid, cacheVersion: 1 }));
 }
 
 /** 只信任上次本程序生成的成功结果；格式不对或失败的记录会重新分析。 */
@@ -36,7 +36,7 @@ export function loadResearchCache(file: string, hash: string): ResearchCacheRow 
 
 export function saveResearchCache(file: string, row: ResearchCacheRow): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tempFile = `${file}.${process.pid}.${createHash('sha256').update(String(Math.random())).digest('hex').slice(0, 12)}.tmp`;
+  const tempFile = `${file}.${process.pid}.${sha256Hex(String(Math.random())).slice(0, 12)}.tmp`;
   try {
     fs.writeFileSync(tempFile, JSON.stringify(row), 'utf8');
     fs.renameSync(tempFile, file);

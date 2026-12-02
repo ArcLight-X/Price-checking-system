@@ -1,6 +1,6 @@
 {
   "name": "comment-price-checker",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "private": true,
   "description": "评论区查价系统：从 B站视频评论中搜索、提取并校验商品价格与购买方案",
   "type": "module",
@@ -14,10 +14,32 @@
     "research": "chcp 65001 >NUL && node --disable-warning=ExperimentalWarning src/research.ts",
     "db:info": "node --disable-warning=ExperimentalWarning scripts/inspect-db.mjs",
     "check:auth": "node --disable-warning=ExperimentalWarning scripts/check-auth.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "typecheck:mobile": "tsc -p tsconfig.mobile.json --noEmit",
+    "dev:mobile": "vite",
+    "build:mobile": "vite build",
+    "android:sync": "vite build && cap sync android",
+    "android:open": "cap open android",
+    "test": "node --test --disable-warning=ExperimentalWarning tests/*.test.ts"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.6.2",
     "@types/node": "^24.0.0",
-    "typescript": "^5.8.0"
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "^5.8.0",
+    "vite": "^8.3.8"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.2",
+    "@capacitor/core": "^8.6.2",
+    "@capacitor/filesystem": "^8.1.5",
+    "@capacitor/preferences": "^8.0.1",
+    "@capacitor/share": "^8.0.3",
+    "@capacitor/status-bar": "^8.0.4",
+    "lucide-react": "^1.79.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

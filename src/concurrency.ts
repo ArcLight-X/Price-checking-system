@@ -25,3 +25,44 @@ export async function forEachConcurrent<T>(
   await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
   if (stopped) throw failure;
 }
+
+/** 全局有界并发限流器：支持边抓取边投递模型分析任务（流水线并行）。 */
+export function createConcurrencyLimiter(concurrency: number): {
+  run<T>(task: () => Promise<T>): Promise<T>;
+} {
+  if (!Number.isInteger(concurrency) || concurrency < 1) {
+    throw new Error('concurrency 必须是正整数');
+  }
+  let active = 0;
+  const queue: Array<() => void> = [];
+
+  const next = () => {
+    if (active >= concurrency) return;
+    const resume = queue.shift();
+    if (resume) {
+      active += 1;
+      resume();
+    }
+  };
+
+  return {
+    run<T>(task: () => Promise<T>): Promise<T> {
+      return new Promise<T>((resolve, reject) => {
+        const execute = () => {
+          task()
+            .then(resolve, reject)
+            .finally(() => {
+              active -= 1;
+              next();
+            });
+        };
+        if (active < concurrency) {
+          active += 1;
+          execute();
+        } else {
+          queue.push(execute);
+        }
+      });
+    },
+  };
+}

@@ -1,0 +1,34 @@
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "paths": {
+      "@core/*": ["./src/*"]
+    }
+  },
+  "include": [
+    "mobile/src/**/*.ts",
+    "mobile/src/**/*.tsx",
+    "src/ark.ts",
+    "src/bilibili/**/*.ts",
+    "src/comment-crawler.ts",
+    "src/comment-selection.ts",
+    "src/concurrency.ts",
+    "src/conversation.ts",
+    "src/extractor/**/*.ts",
+    "src/hash.ts",
+    "src/research-engine.ts",
+    "src/research-output.ts",
+    "src/research-selection.ts",
+    "src/types.ts"
+  ]
+}

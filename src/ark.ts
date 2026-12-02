@@ -38,6 +38,9 @@ export interface ArkClientOptions {
   model?: string;
   baseUrl?: string;
   fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
+  /** 降低推理深度以大幅加快 JSON 抽取速度；传 null 表示不附带该字段。默认 minimal。 */
+  reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high' | null;
 }
 
 export interface ArkPrompt {
@@ -85,31 +88,54 @@ export function createArkClient(options: ArkClientOptions): {
   const model = options.model?.trim() || 'doubao-seed-2-0-lite-260428';
   const baseUrl = trimTrailingSlash(options.baseUrl?.trim() || 'https://ark.cn-beijing.volces.com/api/v3');
   const fetchImpl = options.fetchImpl ?? fetch;
+  const signal = options.signal;
+  let reasoningEffort: 'minimal' | 'low' | 'medium' | 'high' | null =
+    options.reasoningEffort === undefined ? 'minimal' : options.reasoningEffort;
 
   if (!apiKey) throw new Error('未配置 ARK_API_KEY');
 
   return {
     async extractJson(prompt: ArkPrompt): Promise<ArkResult> {
       for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (signal?.aborted) {
+          const err = new Error('任务已取消');
+          err.name = 'AbortError';
+          throw err;
+        }
+        const payload: Record<string, unknown> = {
+          model,
+          input: [
+            { role: 'system', content: [{ type: 'input_text', text: prompt.system }] },
+            { role: 'user', content: [{ type: 'input_text', text: prompt.user }] },
+          ],
+          max_output_tokens: 4096,
+          stream: false,
+        };
+        if (reasoningEffort) {
+          payload['reasoning'] = { effort: reasoningEffort };
+        }
         const response = await fetchImpl(`${baseUrl}/responses`, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${apiKey}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            model,
-            input: [
-              { role: 'system', content: [{ type: 'input_text', text: prompt.system }] },
-              { role: 'user', content: [{ type: 'input_text', text: prompt.user }] },
-            ],
-            max_output_tokens: 4096,
-            stream: false,
-          }),
+          signal,
+          body: JSON.stringify(payload),
         });
 
         const responseText = await response.text();
         if (!response.ok) {
+          // 若个别模型不支持 reasoning 参数，自动关闭该字段并无感重试一次
+          if (
+            response.status === 400 &&
+            reasoningEffort !== null &&
+            attempt === 0 &&
+            /reasoning|effort/i.test(responseText)
+          ) {
+            reasoningEffort = null;
+            continue;
+          }
           let code: string | null = null;
           try {
             const errorData = JSON.parse(responseText) as { error?: { code?: unknown } };

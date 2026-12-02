@@ -27,6 +27,8 @@ const COMMENT_MAIN_API = 'https://api.bilibili.com/x/v2/reply/wbi/main';
 const COMMENT_SUB_API = 'https://api.bilibili.com/x/v2/reply/reply';
 /** Web 视频搜索接口。当前新版 WBI 搜索可能只返回风控 voucher，因此使用此接口。 */
 const VIDEO_SEARCH_API = 'https://api.bilibili.com/x/web-interface/search/type';
+/** 登录态检查接口 */
+const NAV_API = 'https://api.bilibili.com/x/web-interface/nav';
 
 /** BV 号的格式：BV + 10 位大小写字母数字 */
 const BV_PATTERN = /BV[0-9A-Za-z]{10}/;
@@ -168,8 +170,10 @@ export interface FetchCommentPageArgs {
 export interface FetchCommentPageResult {
   /** 游标，含是否到底（is_end）和下一页位置 */
   cursor: BiliCommentPage['cursor'];
-  /** 这一页的评论（已转换成本项目的数据结构） */
+  /** 这一页的一级评论（已转换成本项目的数据结构） */
   rows: CommentRow[];
+  /** 主评论接口随附的前几条楼中楼预览（免额外发请求） */
+  previewReplies: CommentRow[];
 }
 
 /**
@@ -201,11 +205,18 @@ export async function fetchCommentPage(
 
   // 到底时 replies 可能是 null，统一转成空数组，让上层不用做空值判断
   const replies = data.replies ?? [];
+  const previewReplies: CommentRow[] = [];
+  for (const reply of replies) {
+    for (const sub of reply.replies ?? []) {
+      previewReplies.push(toCommentRow(sub, args.bvid, args.oid, false));
+    }
+  }
 
   // 把每条原始回复转换成本项目的数据结构
   return {
     cursor: data.cursor,
     rows: replies.map((reply) => toCommentRow(reply, args.bvid, args.oid, true)),
+    previewReplies,
   };
 }
 
@@ -341,4 +352,59 @@ function toCommentRow(
     // 原始 JSON 完整保留，方便以后重新解析（比如做价格抽取时发现漏了字段）
     raw: JSON.stringify(reply),
   };
+}
+
+export interface BiliAuthCheckResult {
+  loggedIn: boolean;
+  uname: string | null;
+  issues: string[];
+  error?: string;
+}
+
+/** 静态检查 SESSDATA 格式，排除复制出错或重复粘贴。 */
+export function validateSessdataFormat(rawValue: string): string[] {
+  const issues: string[] = [];
+  const trimmed = rawValue.trim();
+  if (!trimmed) return issues;
+  if (/^["']/.test(trimmed) || /["']$/.test(trimmed)) issues.push('值外面包了引号（请去掉引号）');
+  if (trimmed.includes('SESSDATA=')) issues.push('值里重复带了 "SESSDATA=" 前缀（请只填写值本身）');
+  if (rawValue !== trimmed) issues.push('值首尾有多余空白字符');
+  if (/[^A-Za-z0-9%*_\-.]/.test(trimmed)) issues.push('值里出现了非常规字符（可能复制到了多余内容）');
+  if ((trimmed.match(/%2C/gi) ?? []).length === 0) issues.push('值里没有 %2C（正常 SESSDATA 通常包含它，疑似复制不全）');
+  const half = Math.floor(trimmed.length / 2);
+  if (half > 0 && trimmed.length % 2 === 0 && trimmed.slice(0, half) === trimmed.slice(half)) {
+    issues.push(`疑似把同一串值粘贴了两遍（当前 ${trimmed.length} 字符）`);
+  }
+  return issues;
+}
+
+/** 调用 B 站 /x/web-interface/nav 检测当前 SESSDATA 是否处于有效登录态。 */
+export async function checkBiliAuth(
+  client: BiliClient,
+  sessdata: string,
+): Promise<BiliAuthCheckResult> {
+  const issues = validateSessdataFormat(sessdata);
+  if (!sessdata.trim()) {
+    return { loggedIn: false, uname: null, issues: ['尚未填写 BILI_SESSDATA'] };
+  }
+  try {
+    const data = await client.request<{ isLogin?: boolean; uname?: string }>(
+      NAV_API,
+      {},
+      { signed: false, retries: 0 },
+    );
+    return {
+      loggedIn: data.isLogin === true,
+      uname: data.uname ?? null,
+      issues,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      loggedIn: false,
+      uname: null,
+      issues,
+      error: message,
+    };
+  }
 }

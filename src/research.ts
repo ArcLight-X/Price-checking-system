@@ -137,7 +137,8 @@ function loadStoredConversationRows(
   ).all(bvid) as unknown as ConversationSourceRow[];
 }
 
-function createVideoTitleConversation(title: string): CommentConversation {
+function createVideoTitleConversation(title: string, pubdate = 0): CommentConversation {
+  const safePubdate = Number.isFinite(pubdate) && pubdate > 0 ? pubdate : 0;
   return {
     conversationLabel: 'V001',
     rootRpid: 'video-title',
@@ -152,8 +153,8 @@ function createVideoTitleConversation(title: string): CommentConversation {
       relation: 'root',
       uname: '视频标题',
       content: title,
-      ctime: 0,
-      timeIso: 'unknown',
+      ctime: safePubdate,
+      timeIso: safePubdate > 0 ? new Date(safePubdate * 1000).toISOString() : 'unknown',
       likeCount: 0,
     }],
     text: `[V001] 视频标题: ${title}`,
@@ -261,7 +262,7 @@ async function main(): Promise<void> {
         const storedRows = loadStoredConversationRows(db, searchVideo.bvid);
         const conversations = assembleConversations(storedRows);
         const titleCandidates = selectResearchConversations(
-          [createVideoTitleConversation(crawled.video.title)], product, 1,
+          [createVideoTitleConversation(crawled.video.title, crawled.video.pubdate)], product, 1,
         );
         const commentCandidates = selectResearchConversations(
           conversations, product, conversationLimit, { videoTitle: crawled.video.title },
@@ -330,7 +331,7 @@ async function main(): Promise<void> {
             outputLines.push(JSON.stringify(record));
             const extraction = record['extraction'] as { claims?: PriceClaim[] } | null;
             for (const claim of extraction?.claims ?? []) {
-              const row = toSummaryRow(claim, product, searchVideo.bvid);
+              const row = toSummaryRow(claim, product, searchVideo.bvid, conversation);
               if (row) summaryRows.push(row);
             }
           } catch (error) {
